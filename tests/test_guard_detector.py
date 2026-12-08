@@ -123,6 +123,20 @@ class DetectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(recorder.events), 1)
         self.assertEqual(len(self.messages), 1)
 
+    async def test_cache_status_learned_after_stream_label_does_not_repeat_mismatch(self):
+        early_conditions = {**observation()["conditions"], "cache_status": "unknown"}
+        final_conditions = {**observation()["conditions"], "cache_status": "hit"}
+        await self.detector.observe(observation(response_models=["model-B"], phase="stream_label", conditions=early_conditions))
+        await self.detector.observe(observation(response_models=["model-B"], phase="complete", conditions=final_conditions))
+        await self.detector.observe(observation(request_id="request-2", response_models=["model-B"], phase="complete", conditions=final_conditions))
+        mismatches = [row for row in self.store.read() if row["event_type"] == "declared_model_mismatch"]
+        self.assertEqual(len(mismatches), 1)
+        self.assertEqual(mismatches[0]["identity_status"], "unverified")
+        other_conditions = {**final_conditions, "reasoning_effort": "high"}
+        await self.detector.observe(observation(request_id="request-3", response_models=["model-B"], phase="complete", conditions=other_conditions))
+        mismatches = [row for row in self.store.read() if row["event_type"] == "declared_model_mismatch"]
+        self.assertEqual(len(mismatches), 2)
+
     async def test_allowed_alias_model_change_missing_label_and_hidden_equivalence_do_not_verify_identity(self):
         for row in (observation(response_models=["snapshot-A"]), observation(requested_model="model-C", response_models=["model-C"]),
                     observation(response_models=[]), observation()):

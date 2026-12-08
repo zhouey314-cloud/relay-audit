@@ -47,6 +47,15 @@ class Detector:
         return json.dumps([row.get("session_id", ""), row.get("upstream_alias", ""), row.get("protocol", ""),
                            row.get("requested_model", ""), conditions], sort_keys=True, separators=(",", ":"))
 
+    def _mismatch_fingerprint(self, row):
+        # cache_status is filled from response usage after the stream label.
+        # Including it split one declared-model cooldown into a second alert.
+        conditions = {key: (row.get("conditions") or {}).get(key)
+                      for key in sorted(CONDITION_FIELDS) if key != "cache_status"}
+        conditions["stream"] = row.get("stream", conditions.get("stream"))
+        return "model:" + json.dumps([row.get("session_id", ""), row.get("upstream_alias", ""), row.get("protocol", ""),
+                                      row.get("requested_model", ""), conditions], sort_keys=True, separators=(",", ":"))
+
     async def _emit(self, event_type, evidence, row, fingerprint, trigger=True):
         now = time.monotonic()
         request_key = (row.get("request_id"), event_type) if row.get("request_id") else None
@@ -132,7 +141,7 @@ class Detector:
         if isinstance(labels, str):
             labels = [labels]
         mismatched = bool(requested and labels and any(label not in allowed for label in labels))
-        mismatch_key = "model:" + key
+        mismatch_key = self._mismatch_fingerprint(row)
         if mismatched:
             await self._emit("declared_model_mismatch", {
                 "request_id": row.get("request_id"), "requested_model": row.get("requested_model"),
